@@ -83,8 +83,9 @@ test('every minimatch consumer uses bounded preprocessing and retains required m
       const assert = require('node:assert/strict');
       const { Minimatch, match } = require(${JSON.stringify(entrypoint)});
       const pattern = Array(10).fill('**/../a/b').join('/');
-      const compiled = new Minimatch(pattern, { optimizationLevel: 2, braceExpandMax: 64 });
-      assert.equal(compiled.set.length, 64);
+      assert.throws(() => new Minimatch(pattern, { optimizationLevel: 2, braceExpandMax: 64 }), {
+        name: 'RangeError', message: /too many patterns/,
+      });
       assert.deepEqual(match(['src/a.ts', 'test/b.js'], '**/*.ts'), ['src/a.ts']);
       assert.equal(new Minimatch('**/*.js', { dot: true }).match('.hidden/a.js'), true);
       assert.equal(new Minimatch('*.js', { matchBase: true }).match('src/a.js'), true);

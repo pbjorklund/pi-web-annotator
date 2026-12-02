@@ -103,6 +103,16 @@ test('published releases trigger the Firefox publishing workflow', async () => {
   assert.doesNotMatch(releasing, /run the .*workflow/i);
 });
 
+test('refused Firefox uploads can be retried without publishing to npm again', async () => {
+  const workflow = await readText('.github/workflows/retry-amo.yml');
+  assert.match(workflow, /^\s*workflow_dispatch:\s*$/m);
+  assert.match(workflow, /gh release view "\$RELEASE_TAG"/);
+  assert.match(workflow, /ref: refs\/tags\//);
+  assert.match(workflow, /npm run release:validate -- "\$RELEASE_TAG"/);
+  assert.match(workflow, /npm run sign:listed/);
+  assert.doesNotMatch(workflow, /npm publish|id-token: write|NPM_TOKEN/);
+});
+
 test('Firefox Add-ons monitor announces approval and disables itself', async () => {
   const monitorWorkflow = await readText('.github/workflows/monitor-amo.yml');
 
@@ -123,7 +133,9 @@ test('GitHub workflows pin actions to full commit SHAs', async () => {
   const releaseWorkflow = await readText('.github/workflows/release.yml');
   const monitorWorkflow = await readText('.github/workflows/monitor-amo.yml');
 
-  for (const workflow of [ciWorkflow, releaseWorkflow, monitorWorkflow]) {
+  const retryWorkflow = await readText('.github/workflows/retry-amo.yml');
+
+  for (const workflow of [ciWorkflow, releaseWorkflow, monitorWorkflow, retryWorkflow]) {
     assert.doesNotMatch(workflow, /uses: actions\/[\w-]+@v\d+/);
     assert.match(workflow, /uses: actions\/[\w-]+@[0-9a-f]{40}/);
   }

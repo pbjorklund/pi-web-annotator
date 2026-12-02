@@ -1,0 +1,72 @@
+name: Retry Firefox Add-ons submission
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag whose Firefox upload was refused
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: firefox-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Verify the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,assets |
+            jq -e --arg tag "$RELEASE_TAG" '
+              .tagName == $tag and (.isDraft | not) and (.isPrerelease | not)
+              and ([.assets[].name] | index("pi-web-annotator-" + ($tag | ltrimstr("v")) + ".zip") != null)
+              and ([.assets[].name | select(endswith(".xpi"))] | length == 0)'
+
+      - name: Check out release tag
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Verify release source and generated files
+        run: |
+          npm ci --ignore-scripts
+          npm run release:validate -- "$RELEASE_TAG"
+          npm run check:build
+          npm run lint:extension
+
+      - name: Submit listed version to Firefox Add-ons
+        run: npm run sign:listed
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
+
+      - name: Attach signed package when immediately available
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          artifacts=(web-ext-artifacts/*.xpi)
+          if [[ -e "${artifacts[0]}" ]]; then
+            gh release upload "$RELEASE_TAG" "${artifacts[@]}"
+          fi

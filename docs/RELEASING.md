@@ -105,6 +105,18 @@ npm view pi-web-annotator@<version> version
 
 AMO review can continue after the workflow finishes. The unsigned ZIP on GitHub is a review artifact, not an installable release for normal Firefox users.
 
+## Retry a refused Firefox upload
+
+If npm publication succeeded but Mozilla refused the upload before accepting the version, resolve the refusal first. Confirm the published GitHub tag, public npm version and the submission result in the release log. Do not retry a submission that Mozilla has accepted or is reviewing.
+
+Retry only the Firefox step from `main`, using the existing release tag:
+
+```bash
+gh workflow run retry-amo.yml --repo pbjorklund/pi-web-annotator --ref main -f tag=v<version>
+```
+
+This workflow rebuilds the matching source archive and uses the same AMO credentials as the normal release. It does not publish to npm again. Verify the retry run and the Firefox Add-ons listing separately.
+
 ## Local signing fallback
 
 Use local signing only to diagnose release automation or recover from a GitHub outage:

@@ -305,6 +305,48 @@ test('keeps multi-digit pins readable and stacks comments on the same component'
   assert.deepEqual(await assertReadableStack(), before, 'relayout must preserve the stack');
 });
 
+test('jumps to the matching page pin when an annotation number is activated', { timeout: 30_000 }, async (t) => {
+  const demo = await startDemoServer(0);
+  const browser = await firefox.launch({ headless: true });
+  t.after(async () => { await browser.close(); await demo.close(); });
+  const page = await browser.newPage({ viewport: { width: 900, height: 600 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(4_000);
+  await page.goto(demo.origin);
+  await evaluateBrowserFixture(page, () => {
+    const target = document.createElement('p');
+    target.id = 'far-target'; target.textContent = 'Far away annotation target';
+    target.style.cssText = 'position:absolute;top:1250px;left:100px';
+    document.body.appendChild(target);
+    document.body.style.minHeight = '3000px';
+    const items = [
+      { id: 88, selector: '#far-target', note: 'Completed note', piStatus: 'completed' },
+      { id: 89, selector: '#missing-target', note: 'Position-only note', rect: {x: 100, y: 2400, w: 1, h: 1} },
+      { id: 90, selector: '#far-target', note: 'Other page', pageKey: location.origin + '/elsewhere' },
+    ];
+    const fixture = createBrowserFixture();
+    globalThis.browser = { ...fixture, storage: { local: {
+      async get(key) { return key.includes(':collection:v1:') ? { [key]: items } : {}; },
+      async set() {},
+    } } };
+  });
+  await injectAnnotator(page);
+
+  await page.getByRole('button', {name: 'Go to annotation 88', exact: true}).click();
+  assert.ok(await page.locator('.bh-pin').filter({hasText: /^88$/}).evaluate(pin => {
+    const box = pin.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= innerHeight;
+  }), 'clicking the completed annotation brings its pin into view');
+  assert.equal(await page.getByRole('checkbox', {name: 'Annotation 88: Completed'}).isChecked(), true);
+
+  await page.getByRole('button', {name: 'Go to annotation 89', exact: true}).press('Enter');
+  assert.ok(await page.locator('.bh-pin').filter({hasText: /^89$/}).evaluate(pin => {
+    const box = pin.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= innerHeight;
+  }), 'keyboard activation reaches the saved fallback pin');
+  assert.ok(await page.getByRole('button', {name: 'Go to annotation 90', exact: true}).isDisabled());
+  assert.equal(await page.getByRole('dialog', {name: 'Add annotation'}).count(), 0);
+});
+
 test('edits and persists a saved annotation note', { timeout: 30_000 }, async (t) => {
   const demo = await startDemoServer(0);
   const browser = await firefox.launch({ headless: true });

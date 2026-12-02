@@ -64,6 +64,7 @@ After upgrading, reload every previously enabled tab before continuing. Older in
 ### Export a review
 
 - **Copy** exports the full collection as Markdown.
+- Click an annotation number in the panel to scroll to its pin on the current page.
 - The edit button on a pending row reopens its saved note.
 - The copy button on a row exports only that annotation.
 - `Alt+Shift+J` copies the collection as JSON.

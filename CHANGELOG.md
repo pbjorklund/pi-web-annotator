@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.7
+
+- Click or keyboard-activate an annotation number in the panel to jump to its matching pin on the current page.
+
 ## 2.0.6
 
 - Keep typed annotations and unsaved edits when the same Firefox tab reloads a page. Reattach the editor when a dev server swaps the page DOM without navigating.

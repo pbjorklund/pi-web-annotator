@@ -395,7 +395,9 @@
             "#bh-list .it{display:flex;gap:10px;padding:11px 8px;border-bottom:1px solid " + BORD_S + ";font:13px/1.4 " + FONT + ";border-radius:10px;transition:background .12s ease;animation:bh-fade .18s ease both}" +
             "#bh-list .it:hover{background:rgba(255,255,255,.04)}" +
             "#bh-list .it:last-child{border-bottom:none}" +
-            "#bh-list .it .n{flex:0 0 auto;width:20px;height:20px;border-radius:999px;background:" + ACCENT + ";color:" + HDR + ";font:700 11px/20px " + FONT + ";text-align:center}" +
+            "#bh-list .it .n{flex:0 0 auto;min-width:24px;height:24px;margin:0;padding:0 4px;appearance:none;border:0;border-radius:999px;background:" + ACCENT + ";color:" + HDR + ";font:700 11px/24px " + FONT + ";text-align:center;cursor:pointer}" +
+            "#bh-list .it .n:not(:disabled):hover{background:" + ACCENT_H + "}" +
+            "#bh-list .it .n:disabled{opacity:.55;cursor:default}" +
             "#bh-list .it .b{flex:1;min-width:0}" +
             "#bh-list .it .s{color:" + MUT + ";font:10px/1.35 " + MONO + ";word-break:break-all;margin-top:3px}" +
             "#bh-list .it .state-check{appearance:auto;accent-color:" + ACCENT + ";flex:0 0 auto;width:18px;height:18px;margin:3px 5px;cursor:pointer}" +
@@ -1614,8 +1616,18 @@
                 else
                     state.appendChild(el("span", { class: "spinner" }));
             }
-            var n = el("span", { class: "n" });
+            var n = el("button", { class: "n", "aria-label": "Go to annotation " + a.id,
+                title: isCurrentPage(a) ? "Scroll to annotation " + a.id : "This annotation is on another page" });
+            n.type = "button";
             n.textContent = String(a.id);
+            n.disabled = !isCurrentPage(a);
+            n.onclick = function (e) {
+                e.stopPropagation();
+                if (!live() || !present(a) || !isCurrentPage(a))
+                    return;
+                layoutPins();
+                pinLayer.querySelector("[data-bh-pin-id='" + a.id + "']")?.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+            };
             // Text annotations get an amber badge
             if (a.type === "text")
                 n.style.background = "rgba(245,158,11,.85)";
@@ -1690,7 +1702,7 @@
                 }
                 catch (e) { }
             }
-            var pin = el("div", { class: "bh-pin" + (a.type === "text" ? " bh-pin-text" : "") });
+            var pin = el("div", { class: "bh-pin" + (a.type === "text" ? " bh-pin-text" : ""), "data-bh-pin-id": a.id });
             pin.textContent = String(a.id);
             pin.title = a.note;
             if (node) {

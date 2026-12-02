@@ -1,6 +1,6 @@
 {
   "name": "pi-web-annotator",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "Annotate webpage elements or text, send targeted change requests to Pi, or copy them as Markdown.",
   "keywords": [
     "firefox-extension",

@@ -35,7 +35,7 @@ assert.equal(manifest.commands['copy-annotations'].suggested_key.default, 'Alt+S
 assert.equal(manifest.commands['copy-annotations-json'].suggested_key.default, 'Alt+Shift+J');
 
 assert.match(background, /globalThis\.browser/);
-assert.match(background, /enabledTabs/);
+assert.match(background, /api\.storage\.session/);
 assert.match(background, /api\.runtime\.onInstalled/);
 assert.match(background, /reason !== "install"/);
 assert.match(background, /getURL\("welcome\.html"\)/);

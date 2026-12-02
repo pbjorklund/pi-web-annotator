@@ -18,7 +18,9 @@ Collections are grouped by origin (scheme, host and port) across pages. Page scr
 
 An on-device background coordinator serializes same-origin mutations against fresh stored data and publishes committed changes to enabled tabs. Independent changes are preserved; stale edits, deletes and Clear operations report conflicts. Save waits for storage confirmation. Failed or unconfirmed saves retain the editor draft and require **Reload saved** before more changes; a lost reply can mean a write committed, so inspect the saved collection before explicitly retrying. Older injected writers are unsupported: reload all previously enabled tabs after upgrading.
 
-**Clear** removes saved annotations, not the origin key, revision/ID counters or panel placement. Delete removes one saved annotation. Unsaved drafts in other tabs remain in memory until dismissed or the page closes. Neither action retracts clipboard copies, Pi messages, provider data, edits already made or writes already admitted. Panel-placement failures remain silent.
+While you type on an HTTP or HTTPS page, the extension caches the draft text and captured target in Firefox extension session storage, scoped to the current tab and page URL. Reloading that page can reopen the editor without saving, copying or sending the draft. The cache is removed after you discard or save the draft, close the tab, or end the extension session.
+
+**Clear** removes saved annotations, not unsaved drafts, the origin key, revision/ID counters or panel placement. Delete removes one saved annotation. Neither action retracts clipboard copies, Pi messages, provider data, edits already made or writes already admitted. Panel-placement failures remain silent.
 
 The extension is not available in private windows, so it does not save private-browsing annotations. It writes to the clipboard only when you use a copy action or shortcut.
 

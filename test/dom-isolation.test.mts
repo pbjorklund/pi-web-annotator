@@ -3,6 +3,72 @@ import test from 'node:test';
 import {record} from '../pi-extension/contracts.ts';
 import {isolationFixture, savedAnnotations, synthetic, untrusted} from './dom-isolation-fixture.mts';
 
+test('native Firefox restores an unsaved note after a DOM swap and full reload until discarded or saved', {timeout: 60_000}, async t => {
+  const {page, snapshot} = await isolationFixture(t);
+  const target = page.getByRole('heading', {name: 'SYNTHETIC target'});
+  const editor = page.getByRole('dialog', {name: 'Add annotation'});
+  const note = editor.getByRole('textbox', {name: 'Annotation note'});
+  const draft = '  Keep this exact draft\nwith a second line.  ';
+  await target.click();
+  await note.fill(draft);
+  await page.evaluate(() => {
+    const replacement = document.createElement('body');
+    const target = document.createElement('h1');
+    target.id = 'target'; target.textContent = 'SYNTHETIC target';
+    replacement.appendChild(target);
+    document.body.replaceWith(replacement);
+  });
+  await note.waitFor({state: 'visible', timeout: 3_000});
+  assert.equal(await note.inputValue(), draft);
+  await page.reload();
+  await note.waitFor({state: 'visible'});
+  assert.equal(await note.inputValue(), draft);
+  assert.match(await editor.innerText(), /#target/);
+  assert.equal(savedAnnotations(await snapshot()).length, 2, 'restoring does not save');
+
+  await page.evaluate(() => { location.hash = 'other-view'; });
+  await editor.waitFor({state: 'hidden'});
+  await target.click();
+  await note.fill('Draft for the other view');
+  await page.reload();
+  await note.waitFor({state: 'visible'});
+  assert.equal(await note.inputValue(), 'Draft for the other view');
+  await page.evaluate(() => { location.hash = ''; });
+  await page.waitForFunction(expected => document.querySelector<HTMLTextAreaElement>('[aria-label="Annotation note"]')?.value === expected, draft);
+
+  await target.click();
+  assert.equal(await note.inputValue(), '', 'clicking away discards the old draft');
+  await page.reload();
+  await page.getByRole('button', {name: 'Edit annotation 1'}).waitFor();
+  assert.equal(await editor.count(), 0);
+
+  await target.click();
+  await note.fill('Save this draft');
+  await editor.getByRole('button', {name: 'Save', exact: true}).click();
+  await editor.waitFor({state: 'hidden'});
+  await page.reload();
+  await page.getByRole('button', {name: 'Edit annotation 3'}).waitFor();
+  assert.equal(await editor.count(), 0);
+  assert.equal(savedAnnotations(await snapshot())[2]?.note, 'Save this draft');
+});
+
+test('native Firefox restores an unsaved edit without changing the saved note', {timeout: 60_000}, async t => {
+  const {page, snapshot} = await isolationFixture(t);
+  const edit = page.getByRole('button', {name: 'Edit annotation 1'});
+  const editor = page.getByRole('dialog', {name: 'Edit annotation'});
+  const note = editor.getByRole('textbox', {name: 'Annotation note'});
+  await edit.click();
+  await note.fill('Unsaved edit');
+  await page.reload();
+  await note.waitFor({state: 'visible'});
+  assert.equal(await note.inputValue(), 'Unsaved edit');
+  assert.equal(savedAnnotations(await snapshot())[0]?.note, synthetic.note);
+  await editor.getByRole('button', {name: 'Cancel'}).click();
+  await page.reload();
+  await edit.waitFor();
+  assert.equal(await editor.count(), 0);
+});
+
 // Characterization, not a claim that shared DOM controls authenticate a human.
 // Clear's native confirmation and clipboard fallback are deliberately untested.
 test('native Firefox worlds isolate APIs/state but expose origin notes and editor drafts through DOM', {timeout: 60_000}, async t => {

@@ -341,6 +341,7 @@
   function openEditor(target: AnnotationTarget, note: string, label: string, placeholder: string, anchorX: number, anchorY: number) {
     renderTargetHint(inSel, target);
     inTa.value = note;
+    editorPage = pageKey();
     showInputAt(anchorX, anchorY);
     input.setAttribute("aria-label", label);
     inTa.placeholder = placeholder;
@@ -491,15 +492,32 @@
   var pinLayer = el("div", { id: "bh-pins" });
   pinLayer.style.cssText = "position:absolute;top:0;left:0;width:0;height:0;z-index:" + (Z + 1);
 
+  var overlayNodes = [hl, textHl, input, panel, toast, pinLayer];
+  var overlayObserver = new MutationObserver(function () {
+    if (!live() || !document.body) return;
+    if (st.parentNode === document.head && overlayNodes.every(function (node) { return node.parentNode === document.body; })) return;
+    var editorDetached = input.parentNode !== document.body;
+    attachOverlay();
+    render();
+    if (editorDetached && editorPage && document.activeElement === document.body) inTa.focus();
+  });
+  function attachOverlay() {
+    var body = document.body;
+    var head = document.head || body;
+    overlayObserver.disconnect();
+    if (st.parentNode !== head) head.appendChild(st);
+    overlayNodes.forEach(function (node) { if (node.parentNode !== body) body.appendChild(node); });
+    // Dev tools can replace the body or just its children without navigating.
+    overlayObserver.observe(document.documentElement, {childList: true});
+    overlayObserver.observe(body, {childList: true});
+    if (head !== body) overlayObserver.observe(head, {childList: true});
+  }
   function mount() {
     if (!live()) return;
-    var b = document.body || document.documentElement;
-    var head = document.head || b;
-    if (st.parentNode !== head) head.appendChild(st);
-    [hl, textHl, input, panel, toast, pinLayer].forEach(function (n) { if (n.parentNode !== b) b.appendChild(n); });
-    // Restore persistent text marks from saved text annotations
+    attachOverlay();
     restoreTextMarks();
     render();
+    void restoreDraft();
     startPiPolling();
   }
 
@@ -550,56 +568,57 @@
 
   // Re-wrap saved text annotations on page load.
   function restoreTextMarks() {
-    S.items.filter(isCurrentPage).forEach(function (a) {
-      if (a.type !== "text" || !a.text) return;
-      // Try to find the text in the page using the parent selector
-      try {
-        var parent = a.selector ? document.querySelector(a.selector) : null;
-        if (!parent) return;
-        // Search text nodes for our snippet (normalize whitespace like captureSelection does)
-        var searchText = a.text;
-        // If the stored text was truncated, try matching on just the head portion
-        // (before " … "). Falls back to saved rect position if match fails.
-        var exact = true;
-        if (a.textTruncated) {
-          var delim = searchText.indexOf(" … ");
-          if (delim > 0) { searchText = searchText.slice(0, delim); exact = false; }
+    S.items.filter(isCurrentPage).forEach(restoreTextMark);
+  }
+  function restoreTextMark(a: AnnotationTarget & {id: number}) {
+    if (a.type !== "text" || !a.text) return false;
+    // Try to find the text in the page using the parent selector
+    try {
+      var parent = a.selector ? document.querySelector(a.selector) : null;
+      if (!parent) return;
+      // Search text nodes for our snippet (normalize whitespace like captureSelection does)
+      var searchText = a.text;
+      // If the stored text was truncated, try matching on just the head portion
+      // (before " … "). Falls back to saved rect position if match fails.
+      var exact = true;
+      if (a.textTruncated) {
+        var delim = searchText.indexOf(" … ");
+        if (delim > 0) { searchText = searchText.slice(0, delim); exact = false; }
+      }
+      var tree = document.createTreeWalker(parent, NodeFilter.SHOW_TEXT, null);
+      var node;
+      while ((node = tree.nextNode())) {
+        var normContent = (node.textContent || "").replace(/\s+/g, " ");
+        var idx = normContent.indexOf(searchText);
+        if (idx < 0) continue;
+        // Map the normalized index back to the raw text node
+        var raw = node.textContent || "";
+        var ri = 0, ni = 0;
+        while (ni < idx && ri < raw.length) {
+          if (/\s/.test(raw[ri])) { while (ri < raw.length && /\s/.test(raw[ri])) ri++; ni++; }
+          else { ri++; ni++; }
         }
-        var tree = document.createTreeWalker(parent, NodeFilter.SHOW_TEXT, null);
-        var node;
-        while ((node = tree.nextNode())) {
-          var normContent = (node.textContent || "").replace(/\s+/g, " ");
-          var idx = normContent.indexOf(searchText);
-          if (idx < 0) continue;
-          // Map the normalized index back to the raw text node
-          var raw = node.textContent || "";
-          var ri = 0, ni = 0;
-          while (ni < idx && ri < raw.length) {
-            if (/\s/.test(raw[ri])) { while (ri < raw.length && /\s/.test(raw[ri])) ri++; ni++; }
-            else { ri++; ni++; }
+        var rEnd = ri;
+        if (exact) {
+          var nEnd = idx + searchText.length;
+          while (ni < nEnd && rEnd < raw.length) {
+            if (/\s/.test(raw[rEnd])) { while (rEnd < raw.length && /\s/.test(raw[rEnd])) rEnd++; ni++; }
+            else { rEnd++; ni++; }
           }
-          var rEnd = ri;
-          if (exact) {
-            var nEnd = idx + searchText.length;
-            while (ni < nEnd && rEnd < raw.length) {
-              if (/\s/.test(raw[rEnd])) { while (rEnd < raw.length && /\s/.test(raw[rEnd])) rEnd++; ni++; }
-              else { rEnd++; ni++; }
-            }
-          } else {
-            // Truncated: wrap just the matched head portion
-            while (ni < idx + searchText.length && rEnd < raw.length) {
-              if (/\s/.test(raw[rEnd])) { while (rEnd < raw.length && /\s/.test(raw[rEnd])) rEnd++; ni++; }
-              else { rEnd++; ni++; }
-            }
+        } else {
+          // Truncated: wrap just the matched head portion
+          while (ni < idx + searchText.length && rEnd < raw.length) {
+            if (/\s/.test(raw[rEnd])) { while (rEnd < raw.length && /\s/.test(raw[rEnd])) rEnd++; ni++; }
+            else { rEnd++; ni++; }
           }
-          var range = document.createRange();
-          range.setStart(node, ri);
-          range.setEnd(node, rEnd);
-          wrapSelection(range, a.id);
-          return; // Found and wrapped
         }
-      } catch (e) {}
-    });
+        var range = document.createRange();
+        range.setStart(node, ri);
+        range.setEnd(node, rEnd);
+        return !!wrapSelection(range, a.id);
+      }
+    } catch (e) {}
+    return false;
   }
 
   // ---------- hover highlight ----------
@@ -758,8 +777,55 @@
     return o;
   }
   var pending: PendingAnnotation | null = null, editingItem: Annotation | null = null;
+  var editorPage: string | null = null, draftCached = false;
   // Track a pending text mark in case the user cancels, so we can unwind it.
   var _pendingMarkId: number | null = null;
+
+  async function draftRequest(draft?: EditorDraft | null) {
+    return globalThis.browser.runtime.sendMessage({type: "pi-web-annotator-draft", page: pageKey(), draft});
+  }
+  function writeDraft(draft: EditorDraft | null) {
+    if (editorPage !== pageKey()) return;
+    void draftRequest(draft).then(function (reply) {
+      if ((!object(reply) || reply.ok !== true) && live()) showToast("Firefox could not update the cached draft.");
+    }, function () { if (live()) showToast("Firefox could not update the cached draft."); });
+  }
+  inTa.oninput = function () {
+    if (!live() || storageBusy || (!editingItem && !pending)) return;
+    draftCached = true;
+    if (editingItem) writeDraft({target: editingItem, note: inTa.value, editRevision: editingRevision});
+    else if (pending) writeDraft({target: pending, note: inTa.value});
+  };
+  async function restoreDraft() {
+    var url = pageKey(), reply;
+    try { reply = await draftRequest(); } catch { return; }
+    if (!live() || url !== pageKey() || editorPage || !object(reply) || reply.ok !== true || !object(reply.draft)) return;
+    var draft = reply.draft;
+    if (typeof draft.note !== "string" || !object(draft.target)) return;
+    var revision = typeof draft.editRevision === "number" ? draft.editRevision : undefined;
+    const target = normalizeItem(revision === undefined ? {...draft.target, id: 0, note: ""} : draft.target);
+    if (!target) return;
+    if (revision !== undefined) {
+      // Keep the original revision: a reload is not consent to overwrite a newer edit.
+      editingItem = S.items.find(function (item) { return item.id === target.id; }) || target;
+      editingRevision = revision;
+    } else {
+      pending = target;
+      if (target.type === "text") {
+        var markId = --pendingMarkSequence;
+        if (restoreTextMark({...target, id: markId})) _pendingMarkId = markId;
+      }
+    }
+    draftCached = true;
+    openEditor(target, draft.note, editingItem ? "Edit annotation" : "Add annotation",
+      editingItem ? "Edit annotation note…" : (target.type === "text" ? "Note for this text…" : "Note for this element…"),
+      target.rect.x + target.rect.w - scrollX + 8, target.rect.y + target.rect.h - scrollY + 8);
+    render();
+  }
+  function forgetDraft() {
+    if (draftCached) writeDraft(null);
+    draftCached = false;
+  }
 
   function onClick(e: MouseEvent) {
     if (!canChange() || !S.mode || S.targetMode !== "element" || isUI(e.target)) return;
@@ -886,7 +952,7 @@
   }
 
   async function commit() {
-    if (!canChange() || (!pending && !editingItem)) return;
+    if (!canChange() || editorPage !== pageKey() || (!pending && !editingItem)) return;
     var note = inTa.value.trim(); if (!note) { cancel(); return; }
     if (editingItem) {
       var edited = editingItem;
@@ -896,7 +962,8 @@
       }
       var reply = await mutateCollection({kind: "update", id: edited.id, revision: editingRevision, annotation: {...edited, note: note}});
       if (!live() || !reply?.ok) return;
-      editingItem = null; input.style.display = "none"; storageMessageText = "";
+      forgetDraft();
+      editingItem = null; editorPage = null; input.style.display = "none"; storageMessageText = "";
       render(); focusEditButton(edited.id);
       return edited;
     }
@@ -907,17 +974,18 @@
     const createdId = created.createdId;
     var item = S.items.find(function (a) { return a.id === createdId; });
     if (markId !== null) ownedTextMarks.forEach(function (mark) { if (mark.getAttribute("data-bh-anno-id") === String(markId)) mark.setAttribute("data-bh-anno-id", String(createdId)); });
-    _pendingMarkId = null; pending = null; input.style.display = "none"; storageMessageText = "";
+    forgetDraft();
+    _pendingMarkId = null; pending = null; editorPage = null; input.style.display = "none"; storageMessageText = "";
     render();
     return item;
   }
 
-  function cancelPending(restoreEditFocus = false) {
+  function cancelPending(restoreEditFocus = false, discard = true) {
     if (!live() || storageBusy) return;
-    // Clean up pending state (text mark, element capture, or edit) without touching mode.
     var editId = editingItem && editingItem.id;
+    if (discard) forgetDraft(); else draftCached = false;
     if (_pendingMarkId) { removeTextMark(_pendingMarkId); _pendingMarkId = null; }
-    pending = null; editingItem = null; input.style.display = "none";
+    pending = null; editingItem = null; editorPage = null; input.style.display = "none";
     if (editId != null) render();
     if (restoreEditFocus && editId != null) focusEditButton(editId);
   }
@@ -1236,11 +1304,15 @@
   window.addEventListener("resize", onResize);
 
   // ---------- SPA route awareness ----------
-  // On client-side navigation, keep the collection and only refresh page-local pins.
-  function refreshForPath() {
-    if (!live()) return;
-    if (pending || editingItem) cancelPending();
+  // A same-URL history update is not a discard. Hide drafts on other routes without deleting them.
+  var renderedPage = pageKey();
+  async function refreshForPath() {
+    if (!live() || renderedPage === pageKey()) return;
+    if (storageBusy) { onRoute(); return; }
+    renderedPage = pageKey();
+    if (editorPage && editorPage !== renderedPage) cancelPending(false, false);
     render();
+    await restoreDraft();
   }
   var _routeT = 0;
   function onRoute() { if (!live()) return; clearTimeout(_routeT); _routeT = later(refreshForPath, 150); }
@@ -1374,7 +1446,7 @@
     if (ask && !confirm("Clear all annotations collected on this site?")) return;
     if (!canChange()) return;
     var reply = await mutateCollection({kind: "clear", revision: revision});
-    if (live() && reply?.ok) { cancelPending(); storageMessageText = ""; render(); }
+    if (live() && reply?.ok) { storageMessageText = ""; render(); }
   }
   bClear.onclick = function () { return clearCollection(true); };
 
@@ -1417,6 +1489,7 @@
       try { ownedTextMarks.forEach(unwrapTextMark); } catch (e) {}
       [st, hl, textHl, input, panel, toast, pinLayer].forEach(function (n) { if (n && n.parentNode) n.parentNode.removeChild(n); });
     } catch (e) {}
+    overlayObserver.disconnect();
     S.ready = false;
     if (window[NS] === S) {
       try { delete window[NS]; } catch (e) { window[NS] = undefined; }

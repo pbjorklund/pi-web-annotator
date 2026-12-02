@@ -148,8 +148,8 @@ function backgroundScript(mailbox: string, target: string) {
   return `const fixtureMailbox=${JSON.stringify(mailbox)},fixtureTarget=${JSON.stringify(target)};
   const fixtureRec=v=>{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('Invalid command');return v;};
   (async()=>{while(true){const c=fixtureRec(await(await fetch(fixtureMailbox)).json());let value,error;try{
-    const tabs=await browser.tabs.query({}),tab=tabs.find(t=>t.url===fixtureTarget);if(!tab||!Number.isInteger(tab.id))throw Error('Missing owned target');
-    if(c.op==='seed'){await browser.storage.local.set(c.values);value={seeded:await browser.storage.local.get(Object.keys(c.values))};await browser.scripting.executeScript({target:{tabId:tab.id},files:['annotation-storage.js','web-annotator.js']});}
+    const tabs=await browser.tabs.query({}),tab=tabs.find(t=>t.url?.split('#')[0]===fixtureTarget);if(!tab||!Number.isInteger(tab.id))throw Error('Missing owned target');
+    if(c.op==='seed'){await browser.storage.local.set(c.values);value={seeded:await browser.storage.local.get(Object.keys(c.values))};await enable(tab.id);}
     else if(c.op==='wait-consent'){
       const expected=browser.runtime.getURL('consent.html');
       await new Promise((resolve,reject)=>{
@@ -265,7 +265,7 @@ export async function isolationFixture(t: TestContext, preGranted = false) {
     await pageBox.command('wait', {selector: '#bh-panel .it'});
     const snapshot = () => nativeBox.command('snapshot', {key});
     const baseline = await snapshot(); assert.equal(baseline.allowed, preGranted);
-    return {browserVersion: context.browser()?.version(), snapshot, attack: (op: string, args?: Record<string, unknown>) => pageBox.command(op, args), jobs,
+    return {page, browserVersion: context.browser()?.version(), snapshot, attack: (op: string, args?: Record<string, unknown>) => pageBox.command(op, args), jobs,
       async checkpoint() {const value: unknown = await (await fetch(bridge + '/checkpoint')).json(); return record(value).count;},
       baseline, installedId: expectedId, preGranted,
       waitForConsent: () => nativeBox.command('wait-consent'),

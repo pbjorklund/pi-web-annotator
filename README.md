@@ -42,7 +42,7 @@ To test an unreleased change, follow the temporary installation steps in [CONTRI
 1. Enable Web Annotator for Pi from the toolbar or press `Alt+Shift+A`.
 2. Hover over the page to preview the current target.
 3. Click an element.
-4. Write the requested change.
+4. Write the requested change. The editor keeps typed drafts through reloads in the same Firefox tab and page.
 5. Choose **Save**, or choose **Save and send** when the Pi bridge is connected.
 
 ### Annotate text

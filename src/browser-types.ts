@@ -14,7 +14,11 @@ type AnnotatorState = {
   show?(): void; dump?(): Annotation[]; markdown?(items?: Annotation[]): string; json?(): Annotation[];
   copy?(): void; copyJson?(): void; copyPrompt?(): void; clear?(): void; activate?(): void; destroy?(): string;
 };
+type EditorDraft = {target: PendingAnnotation; note: string; editRevision?: undefined}
+  | {target: Annotation; note: string; editRevision: number};
 type ExtensionStorage = {get(key: string): Promise<Record<string, unknown>>; set(update: Record<string, unknown>): Promise<void>};
+type ExtensionSessionStorage = ExtensionStorage & {remove(key: string): Promise<void>};
+type BrowserMessageSender = {url?: string; tab?: BrowserTab; frameId?: number};
 type CollectionSnapshot = {schema: 2; revision: number; nextId: number; rows: {revision: number; annotation: unknown}[]};
 type CollectionOperation =
   | {kind: 'create'; annotation: Omit<Annotation, 'id'>}
@@ -34,8 +38,8 @@ type BrowserListener<T extends unknown[]> = {addListener(listener: (...args: T) 
 type Injection = {target: {tabId: number}; files?: string[]; args?: unknown[]; func?: (arg?: unknown) => unknown};
 type DataPermission = {data_collection: string[]};
 type AnnotatorBrowser = {
-  storage: {local: ExtensionStorage; onChanged?: StorageChangeEvent};
-  runtime: {sendMessage(message: unknown): Promise<unknown>; getURL(path: string): string; onInstalled: BrowserListener<[{reason: string}]>; onMessage: BrowserListener<[unknown, {url?: string}?]>};
+  storage: {local: ExtensionStorage; session?: ExtensionSessionStorage; onChanged?: StorageChangeEvent};
+  runtime: {sendMessage(message: unknown): Promise<unknown>; getURL(path: string): string; onInstalled: BrowserListener<[{reason: string}]>; onMessage: BrowserListener<[unknown, BrowserMessageSender?]>};
   permissions: {contains(permission: DataPermission): Promise<boolean>; request(permission: DataPermission): Promise<boolean>};
   action: {onClicked: BrowserListener<[BrowserTab]>; setBadgeText(details: {tabId: number; text: string}): void; setBadgeBackgroundColor(details: {tabId: number; color: string}): void; setTitle(details: {tabId: number; title: string}): void};
   scripting: {executeScript(details: Injection): Promise<{result?: unknown}[]>};

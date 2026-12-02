@@ -11,7 +11,10 @@ const api = globalThis.browser;
 const DEFAULT_TITLE = "Toggle Web Annotator for Pi - Alt+Shift+A";
 const ANNOTATION_SERVER = "http://127.0.0.1:17373";
 const PI_DATA_PERMISSION = { data_collection: ["browsingActivity", "websiteContent"] };
-const enabledTabs = new Set();
+const session = api.storage.session;
+const enabledKey = (tabId) => `enabled:${tabId}`;
+const draftsKey = (tabId) => `drafts:${tabId}`;
+const draftQueues = new Map();
 function backgroundObject(value) { return value !== null && typeof value === "object" && !Array.isArray(value); }
 const collectionQueues = new Map();
 const COLLECTION_CONFLICT = "This collection changed in another tab. Reload and review the current notes before trying again.";
@@ -328,9 +331,63 @@ async function annotationDataMessage(message) {
     }
     return annotationServerRequest("/jobs/status", { method: "POST", body: JSON.stringify({ ids: message.jobIds }) });
 }
+function queueDraft(tabId, work) {
+    const result = (draftQueues.get(tabId) ?? Promise.resolve()).then(work, work);
+    draftQueues.set(tabId, result);
+    const cleanup = () => { if (draftQueues.get(tabId) === result)
+        draftQueues.delete(tabId); };
+    void result.then(cleanup, cleanup);
+    return result;
+}
+function editorDraft(value) {
+    if (!backgroundObject(value) || typeof value.note !== "string" || !backgroundObject(value.target))
+        return false;
+    if (value.editRevision !== undefined)
+        return collectionInteger(value.editRevision, 1) && collectionAnnotation(value.target);
+    return collectionAnnotation({ ...value.target, id: 1, note: value.note, ts: 0, piStatus: "pending" });
+}
+function draftMessage(message, sender) {
+    const tabId = sender?.tab?.id, value = message.draft;
+    const invalid = { ok: false };
+    if (!session || tabId === undefined || sender?.frameId !== 0 || typeof sender.url !== "string" || typeof message.page !== "string" ||
+        (value !== undefined && value !== null && !editorDraft(value)))
+        return Promise.resolve(invalid);
+    let url;
+    try {
+        // Firefox's sender URL can refer to the document before a same-document navigation.
+        const page = new URL(message.page);
+        if (!/^https?:$/.test(page.protocol) || page.origin !== new URL(sender.url).origin)
+            return Promise.resolve(invalid);
+        url = page.origin + page.pathname + page.search + page.hash;
+    }
+    catch {
+        return Promise.resolve(invalid);
+    }
+    const key = draftsKey(tabId);
+    // An immediate reload can send a read while the preceding input write is still pending.
+    return queueDraft(tabId, async () => {
+        const stored = (await session.get(key))[key];
+        const drafts = backgroundObject(stored) ? stored : {};
+        if (value === undefined) {
+            const draft = drafts[url];
+            return { ok: true, draft: editorDraft(draft) ? draft : null };
+        }
+        if (value === null)
+            delete drafts[url];
+        else
+            drafts[url] = value;
+        if (Object.keys(drafts).length)
+            await session.set({ [key]: drafts });
+        else
+            await session.remove(key);
+        return { ok: true };
+    }).catch(() => ({ ok: false }));
+}
 function annotationServerMessage(message, sender) {
     if (!backgroundObject(message) || typeof message.type !== "string")
         return undefined;
+    if (message.type === "pi-web-annotator-draft")
+        return draftMessage(message, sender);
     if (message.type === "pi-web-annotator-storage")
         return collectionMessage(message, sender);
     if (message.type === "pi-web-annotator-health") {
@@ -371,7 +428,11 @@ async function injectOverlay(tabId) {
 }
 async function enable(tabId) {
     await injectOverlay(tabId);
-    enabledTabs.add(tabId);
+    await session?.set({ [enabledKey(tabId)]: true });
+}
+async function isEnabled(tabId) {
+    const key = enabledKey(tabId);
+    return (await session?.get(key))?.[key] === true;
 }
 async function disable(tabId) {
     try {
@@ -386,12 +447,12 @@ async function disable(tabId) {
         });
     }
     catch (e) { }
-    enabledTabs.delete(tabId);
+    await session?.remove(enabledKey(tabId));
     badge(tabId, "");
     setTitle(tabId);
 }
 async function toggle(tabId) {
-    if (enabledTabs.has(tabId))
+    if (await isEnabled(tabId))
         await disable(tabId);
     else
         await enable(tabId);
@@ -443,16 +504,16 @@ api.commands.onCommand.addListener(async (command, tab) => {
     }
 });
 api.tabs.onUpdated.addListener(async (tabId, info) => {
-    if (!enabledTabs.has(tabId))
-        return;
-    if (info.status === "loading") {
-        badge(tabId, "...", "#10A37F");
-        setTitle(tabId, "Annotations will resume after navigation finishes");
-        return;
-    }
-    if (info.status !== "complete")
+    if (info.status !== "loading" && info.status !== "complete")
         return;
     try {
+        if (!await isEnabled(tabId))
+            return;
+        if (info.status === "loading") {
+            badge(tabId, "...", "#10A37F");
+            setTitle(tabId, "Annotations will resume after navigation finishes");
+            return;
+        }
         await injectOverlay(tabId);
     }
     catch (e) {
@@ -460,5 +521,6 @@ api.tabs.onUpdated.addListener(async (tabId, info) => {
     }
 });
 api.tabs.onRemoved.addListener((tabId) => {
-    enabledTabs.delete(tabId);
+    void session?.remove(enabledKey(tabId)).catch(() => { });
+    void queueDraft(tabId, async () => { await session?.remove(draftsKey(tabId)); }).catch(() => { });
 });

@@ -34,11 +34,11 @@ With the optional local Pi bridge you can:
 
 Same-origin tabs share committed changes through an on-device coordinator. Independent changes are preserved; competing edits and failed saves keep your draft and offer Reload saved recovery. Reload previously enabled tabs after upgrading; older injected writers are unsupported.
 
-The extension has no developer-operated service, analytics, advertising, or account system. Saved annotations use Firefox extension storage. Page scripts cannot directly access that storage, but can inspect or alter notes rendered in the page DOM. Avoid secrets. The background rechecks Firefox data permission before relaying annotation content or stored job IDs to Pi on `127.0.0.1`; denied or unavailable permission refuses these relays without prompting. Health probes carry no annotation text and remain usable without data permission. Admission checks cannot retract requests already sent. With permission and a running bridge, page scripts can trigger on-page send controls without user activation. Firefox consent is not per-job human approval. Pi may then send it to the model provider configured by the user. The extension is unavailable in private windows.
+The extension has no developer-operated service, analytics, advertising, or account system. Saved annotations use Firefox extension storage. Unsaved drafts stay in the local extension session and reopen when the same tab reloads the same page. Page scripts cannot directly access that storage, but can inspect or alter notes rendered in the page DOM. Avoid secrets. The background rechecks Firefox data permission before relaying annotation content or stored job IDs to Pi on `127.0.0.1`; denied or unavailable permission refuses these relays without prompting. Health probes carry no annotation text and remain usable without data permission. Admission checks cannot retract requests already sent. With permission and a running bridge, page scripts can trigger on-page send controls without user activation. Firefox consent is not per-job human approval. Pi may then send it to the model provider configured by the user. The extension is unavailable in private windows.
 
-## Release notes for 2.0.5
+## Release notes for 2.0.6
 
-Documentation-only maintenance: remove obsolete version-specific verification commands and stale source-candidate wording. Keep current security-backport checks, release instructions and privacy limits. Browser behavior, storage, permissions, bridge runtime and dependencies are unchanged.
+Unsaved annotation drafts reopen after a reload of the same Firefox tab and page. The draft stays local and is not saved or sent until you choose to. Cancel, replace the draft, or save it to clear the cache.
 
 ## Privacy policy
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.6
+
+- Keep typed annotations and unsaved edits when the same Firefox tab reloads a page. Reattach the editor when a dev server swaps the page DOM without navigating.
+- Keep drafts out of exports and Pi until explicitly saved or sent. Discarding a draft or confirming its save clears the cached copy.
+- Update the development-only minimatch, cross-spawn and ws dependencies to published patched versions.
+
 ## 2.0.5
 
 - Remove obsolete version-specific release-validation commands from security runbooks; retain the current release procedure and every backport verification step.
